@@ -54,3 +54,6 @@ Khi xử lý khối lượng lớn tài liệu, bảng biểu, JSON phức tạp
 - **Chuyển đổi bảng biểu (Excel/Word/CSV)**: Luôn đếm tổng số dòng dữ liệu thực tế trước và sau khi format.
 - **Di chuyển thư mục / Đồng bộ mã nguồn**: Sử dụng mã băm SHA-256 (`source_sha256 == target_sha256`) cho từng file được chuyển dịch.
 - **Trích xuất thông tin từ tài liệu dài**: Đối chiếu danh mục thực thể trích xuất được với chỉ mục ban đầu.
+- **Tối ưu ngữ cảnh mà không mất bằng chứng (`REA 7.0` & `RTK 1.3`)**:
+  - *Compact Answer + Paginated Evidence*: Trả tóm tắt ngắn gọn vào luồng chat chính, giữ toàn bộ bằng chứng chi tiết ở kho/tệp phân trang ngoài thay vì nhồi hết vào context hay cắt bỏ mất dấu.
+  - *Tail-Preservation*: Khi lọc log biên dịch hoặc build dài, luôn bảo toàn phần cuối output (nơi lỗi gốc thường xuất hiện).
