@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# huynex-playwright-safe-setup
+# ------------------------------------------------------------------------------
+# Isolates macOS Playwright headless Chromium (chrome-headless-shell) from
+# invoking Carbon's EnableSecureEventInput / DisableSecureEventInput, preventing
+# false system-wide Secure Input locks (which block Vietnamese IMEs like MKey
+# and trigger password LED indicators on external biometric tokens like tinyTouch)
+# while keeping real desktop browser & OS password protection 100% intact.
+# ==============================================================================
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: huynex-playwright-safe-setup [--install | --check | --uninstall | --help]
+
+Options:
+  --install    Compile interposer dylib, create wrapper, and configure ~/.zshenv (default)
+  --check      Verify dylib, wrapper, and ~/.zshenv configuration are installed and valid
+  --uninstall  Remove installed files and clean managed block from ~/.zshenv
+  --help, -h   Show this help message
+EOF
+}
+
+ACTION="install"
+if [ "$#" -gt 1 ]; then
+  usage >&2
+  exit 2
+elif [ "$#" -eq 1 ]; then
+  case "$1" in
+    --install) ACTION="install" ;;
+    --check) ACTION="check" ;;
+    --uninstall) ACTION="uninstall" ;;
+    --help|-h) usage; exit 0 ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+fi
+
+if [ "$(uname -s)" != "Darwin" ]; then
+  echo "huynex-playwright-safe-setup: macOS-only fix (current OS: $(uname -s)). Nothing to do."
+  exit 0
+fi
+
+LIB_DIR="$HOME/.local/lib/playwright-safe"
+SRC_FILE="$LIB_DIR/no_secure_input.c"
+DYLIB_FILE="$LIB_DIR/libpw_no_secure_input.dylib"
+BIN_DIR="$HOME/.local/bin"
+WRAPPER_FILE="$BIN_DIR/playwright-chrome-headless"
+ZSHENV_FILE="$HOME/.zshenv"
+MARKER_BEGIN="# >>> huynex-playwright-safe >>>"
+MARKER_END="# <<< huynex-playwright-safe <<<"
+
+strip_managed_block() {
+  local target="$1"
+  local tmp_file
+  [ -f "$target" ] || return 0
+
+  tmp_file="$(mktemp "${target}.tmp.XXXXXX")"
+  awk -v start="$MARKER_BEGIN" -v end="$MARKER_END" '
+    $0 == start { skipping = 1; next }
+    skipping && $0 == end { skipping = 0; next }
+    !skipping { print }
+  ' "$target" > "$tmp_file"
+
+  if [ ! -s "$tmp_file" ] || [ -z "$(tr -d '[:space:]' < "$tmp_file")" ]; then
+    rm -f "$tmp_file" "$target"
+  else
+    mv "$tmp_file" "$target"
+  fi
+}
+
+do_install() {
+  if ! command -v clang >/dev/null 2>&1; then
+    echo "Error: clang not found. Install Xcode Command Line Tools first: xcode-select --install" >&2
+    exit 1
+  fi
+
+  mkdir -p "$LIB_DIR" "$BIN_DIR"
+
+  cat > "$SRC_FILE" <<'EOF'
+#include <stdint.h>
+
+extern int32_t EnableSecureEventInput(void);
+extern int32_t DisableSecureEventInput(void);
+
+static int32_t pw_noop_enable_secure_event_input(void) { return 0; }
+static int32_t pw_noop_disable_secure_event_input(void) { return 0; }
+
+__attribute__((used)) static const struct {
+  const void *replacement;
+  const void *replacee;
+} pw_interposers[] __attribute__((section("__DATA,__interpose"))) = {
+  { (const void *)pw_noop_enable_secure_event_input, (const void *)EnableSecureEventInput },
+  { (const void *)pw_noop_disable_secure_event_input, (const void *)DisableSecureEventInput },
+};
+EOF
+
+  clang -dynamiclib -O2 -Wall -Werror -arch "$(uname -m)" \
+    -framework Carbon \
+    -o "$DYLIB_FILE" \
+    "$SRC_FILE"
+
+  cat > "$WRAPPER_FILE" <<'EOF'
+#!/bin/sh
+set -eu
+
+DYLIB="${HOME}/.local/lib/playwright-safe/libpw_no_secure_input.dylib"
+BIN=""
+
+# Pick the newest installed Playwright chrome-headless-shell
+for candidate in "${HOME}/Library/Caches/ms-playwright"/chromium_headless_shell-*/chrome-headless-shell-mac-*/chrome-headless-shell; do
+  if [ -x "$candidate" ]; then
+    BIN="$candidate"
+  fi
+done
+
+if [ -z "$BIN" ]; then
+  # Fallback to system Google Chrome if Playwright cache was cleared
+  if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+    exec "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "$@"
+  fi
+  echo "playwright-chrome-headless: chrome-headless-shell not found. Run: npx playwright install chromium-headless-shell" >&2
+  exit 1
+fi
+
+if [ -f "$DYLIB" ]; then
+  if [ -n "${DYLD_INSERT_LIBRARIES:-}" ]; then
+    export DYLD_INSERT_LIBRARIES="$DYLIB:$DYLD_INSERT_LIBRARIES"
+  else
+    export DYLD_INSERT_LIBRARIES="$DYLIB"
+  fi
+fi
+
+exec "$BIN" "$@"
+EOF
+  chmod +x "$WRAPPER_FILE"
+
+  strip_managed_block "$ZSHENV_FILE"
+  if [ -f "$ZSHENV_FILE" ] && [ -s "$ZSHENV_FILE" ]; then
+    # Ensure existing file ends with a newline before appending the managed block
+    if [ "$(tail -c 1 "$ZSHENV_FILE" | wc -l | tr -d ' ')" = "0" ]; then
+      printf '\n' >> "$ZSHENV_FILE"
+    fi
+  fi
+
+  cat >> "$ZSHENV_FILE" <<EOF
+$MARKER_BEGIN
+# Prevent Playwright headless Chromium on macOS from triggering Secure Event Input
+if [ -z "\${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-}" ] && [ -x "\$HOME/.local/bin/playwright-chrome-headless" ]; then
+  export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="\$HOME/.local/bin/playwright-chrome-headless"
+fi
+$MARKER_END
+EOF
+
+  echo "Installed dylib:   $DYLIB_FILE"
+  echo "Installed wrapper: $WRAPPER_FILE"
+  echo "Updated zshenv:    $ZSHENV_FILE"
+
+  has_shell=0
+  for candidate in "${HOME}/Library/Caches/ms-playwright"/chromium_headless_shell-*/chrome-headless-shell-mac-*/chrome-headless-shell; do
+    if [ -x "$candidate" ]; then
+      has_shell=1
+      break
+    fi
+  done
+  if [ "$has_shell" -eq 0 ]; then
+    echo "Reminder: chrome-headless-shell was not found in \$HOME/Library/Caches/ms-playwright."
+    echo "Run: npx playwright install chromium-headless-shell"
+  fi
+}
+
+do_check() {
+  local ok=0
+
+  if [ ! -f "$DYLIB_FILE" ]; then
+    echo "FAIL: Missing dylib: $DYLIB_FILE" >&2
+    ok=1
+  elif ! otool -l "$DYLIB_FILE" 2>/dev/null | grep -q "__interpose"; then
+    echo "FAIL: Dylib missing __interpose section: $DYLIB_FILE" >&2
+    ok=1
+  else
+    echo "OK: dylib verified ($DYLIB_FILE)"
+  fi
+
+  if [ ! -x "$WRAPPER_FILE" ]; then
+    echo "FAIL: Wrapper missing or not executable: $WRAPPER_FILE" >&2
+    ok=1
+  else
+    echo "OK: wrapper executable ($WRAPPER_FILE)"
+  fi
+
+  if [ ! -f "$ZSHENV_FILE" ]; then
+    echo "FAIL: Missing $ZSHENV_FILE" >&2
+    ok=1
+  elif ! grep -Fq "$MARKER_BEGIN" "$ZSHENV_FILE" || ! grep -Fq "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH" "$ZSHENV_FILE"; then
+    echo "FAIL: $ZSHENV_FILE does not contain managed PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH block" >&2
+    ok=1
+  else
+    echo "OK: $ZSHENV_FILE configured"
+  fi
+
+  exit "$ok"
+}
+
+do_uninstall() {
+  rm -f "$DYLIB_FILE" "$SRC_FILE"
+  rmdir "$LIB_DIR" 2>/dev/null || true
+  rm -f "$WRAPPER_FILE"
+  strip_managed_block "$ZSHENV_FILE"
+  echo "Uninstalled huynex-playwright-safe configuration."
+}
+
+case "$ACTION" in
+  install) do_install ;;
+  check) do_check ;;
+  uninstall) do_uninstall ;;
+esac

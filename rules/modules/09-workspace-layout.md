@@ -7,6 +7,7 @@
   - Áp dụng triết lý Zero-Bloat trên cả macOS, Windows và Linux: Không chạy ngầm các ứng dụng dọn dẹp bên thứ ba hay updater daemon 24/7 gây lãng phí CPU/RAM.
   - Triệt tiêu độ trễ giao diện (Zero-Latency UI): Tối ưu tốc độ lặp phím (key repeat), độ nhạy chuột và phím tắt.
   - Bộ công cụ CLI hiện đại: Ưu tiên đồng bộ các công cụ dòng lệnh hiệu năng cao (`zoxide`, `eza`, `bat`, `fzf`, `ripgrep`).
+  - Cô lập Secure Input khi chạy Playwright trên macOS: Chạy `bin/huynex-playwright-safe-setup` để trỏ `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` sang wrapper headless cô lập (tránh trình duyệt test điền ô mật khẩu bật `Secure Event Input` toàn máy làm kẹt bộ gõ và nháy đèn xác thực); tránh ghi cứng `channel: "chrome"` trong cấu hình Playwright dùng chung đa máy.
 - Quản lý phiên làm việc đa máy (Multi-Machine Discipline):
   - Khi luân chuyển làm việc giữa nhiều máy tính, đồng bộ mốc qua Git commit hoàn chỉnh (Task Milestone), không đẩy code dở dang làm rác Git log.
   - Tách bạch rõ ràng giữa cấu hình máy cục bộ (local settings, environment variables) và mã nguồn dự án được lưu trên Git.
