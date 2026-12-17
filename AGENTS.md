@@ -1,28 +1,25 @@
-# HuyNex Agent Kit — agent instructions
+# HuyNex Agent Kit
+> Public MIT governance, safety guardrails, and semantic token distillation toolkit for AI coding agents (Claude Code, Codex, Antigravity, Cursor). Python stdlib + POSIX shell + PowerShell only.
 
-Public repo (MIT, Frozen Core v0.4.1). Governance, safety guardrails and token distillation for AI coding agents (Claude Code, Codex, Antigravity, Cursor). Read `README.md` and `ARCHITECTURE.md` first. **Never put private paths, names, credentials or business data in this repo.**
+## 1. Commands & Verification
+- Security & secret audit: `python3 scripts/validate.py`
+- Full test suite: `python3 -m unittest discover -s tests -p "test_*.py" -v`
+- Token distillation benchmark: `bin/huynex-distill --benchmark`
+- Installer dry-run: `python3 scripts/install.py --check`
+- Multi-agent smoke test: `python3 scripts/ci_multi_agent_smoke.py`
+- **Side-effect warning:** `python3 scripts/install.py --all` and `--uninstall` mutate the user's real client config directories — run **only** when explicitly requested.
 
-## Hard rule: Frozen Core
-Do **not** edit: `scripts/install.py`, `install.sh`, `install.ps1`, `docs/DATA_SAFETY_CONTRACT.md`.
-Exception only for a real data-safety defect (P0/P1) or a new agent adapter the core cannot yet support — and then the full test suite must pass. Everything else is extensible content.
+## 2. Repository Map & Docs
+- `README.md`, `README.vi.md`, `ARCHITECTURE.md` (read before structural changes), `COMPATIBILITY.md`.
+- `VERSION`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `BENCHMARKS.md`.
+- `rules/modules/01..09-*.md`: extensible modular rules converted per client by the installer.
+- `.agents/skills/<name>/SKILL.md`: extensible skills (adding a skill = adding a folder here, zero core edits).
+- `scripts/` (`install.py`, `guardrail.py`, `spec_gate.py`, `update.py`, `validate.py`), `bin/huynex-distill` + `distill/`.
+- `adapters/`, `templates/`, `packs/`, `docs/DATA_SAFETY_CONTRACT.md`, `tests/`, `lessons/`, `guides/`.
 
-## Where things live
-- `rules/modules/01..09-*.md` — the 9 modular rules (installer converts them for each client).
-- `.agents/skills/<name>/SKILL.md` — skills; adding a skill = adding a folder, no core change.
-- `adapters/`, `templates/`, `packs/` — per-client output. `bin/huynex-distill` + `distill/` — token distiller. `lessons/`, `guides/`, `docs/` — reference.
-- `scripts/`: `validate.py` (security/secret check), `guardrail.py`, `spec_gate.py`, `update.py`, `ci_multi_agent_smoke.py`.
-
-## Safe checks (same as CI, `.github/workflows/ci.yml`)
-```bash
-python3 scripts/validate.py
-python3 -m unittest discover -s tests -p "test_*.py" -v
-bin/huynex-distill --benchmark
-python3 scripts/install.py --check      # dry run only
-```
-`python3 scripts/install.py --all` / `--uninstall` **write to the user's real agent config directories** — run only when the user asks.
-
-## Invariants
-- Python standard library + POSIX shell + PowerShell only; no third-party dependencies.
-- Conservation Gate: any compress/transform step must prove input→output parity and fail closed to raw data.
-- Instructions are soft policy; hooks/filters are hard guards — never present a prompt rule as isolation.
-- Version lives in `VERSION`; log changes in `CHANGELOG.md`.
+## 3. Project Rules & Pitfalls
+- **Frozen Core (strict):** do **not** edit `scripts/install.py`, `install.sh`, `install.ps1`, or `docs/DATA_SAFETY_CONTRACT.md` unless fixing a real data-safety defect (P0/P1) or adding an unsupported agent adapter — and all tests must pass.
+- **Public repo hygiene:** **never** commit private paths, personal names, credentials, or internal business data (`scripts/validate.py` must stay green).
+- **Zero external dependencies:** use Python standard library, POSIX shell, and PowerShell only.
+- **Invariants:** any compression/transformation must enforce Conservation Gate (fail closed to raw data on uncertainty); distinguish soft prompt rules from deterministic runtime hooks.
+- `CLAUDE.md` points to `@AGENTS.md`.
